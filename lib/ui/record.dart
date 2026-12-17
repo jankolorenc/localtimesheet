@@ -102,8 +102,20 @@ class _CurrentEntry extends StatelessWidget {
   }
 }
 
-class _TaskTree extends StatelessWidget {
+class _TaskTree extends StatefulWidget {
   const _TaskTree();
+
+  @override
+  State<_TaskTree> createState() => _TaskTreeState();
+}
+
+class _TaskTreeState extends State<_TaskTree> {
+  // Expanded customers and projects (ids); initially only the branch of the entry shown at the top.
+  final _expandedCustomers = <int>{};
+  final _expandedProjects = <int>{};
+  var _initialized = false;
+
+  void _toggle(Set<int> set, int id) => setState(() => set.contains(id) ? set.remove(id) : set.add(id));
 
   @override
   Widget build(BuildContext context) => StreamBuilder(
@@ -111,6 +123,16 @@ class _TaskTree extends StatelessWidget {
     stream: db.watchEntries(),
     builder: (context, entries) {
       final runningTask = entries.data?.where((e) => e.entry.end == null).firstOrNull?.task.id;
+      if (!_initialized && entries.hasData) {
+        _initialized = true;
+        final list = entries.data!;
+        // same entry as the card at the top of RecordScreen
+        final top = list.where((e) => e.entry.end == null).firstOrNull ?? list.firstOrNull;
+        if (top != null) {
+          _expandedCustomers.add(top.customer.id);
+          _expandedProjects.add(top.project.id);
+        }
+      }
       return StreamBuilder(
         stream: db.watchTree(),
         builder: (context, s) => ValueListenableBuilder(
@@ -134,11 +156,14 @@ class _TaskTree extends StatelessWidget {
                     context,
                     r.customer.name,
                     Theme.of(context).textTheme.titleMedium,
+                    _expandedCustomers.contains(r.customer.id),
+                    () => _toggle(_expandedCustomers, r.customer.id),
                     () => editCustomer(context, r.customer),
                     () => confirmDelete(context, r.customer.name, () => db.customers.deleteOne(r.customer)),
                   ),
                 );
               }
+              if (!_expandedCustomers.contains(r.customer.id)) continue;
               final p = r.project;
               if (p != null && p.id != lastProject?.id) {
                 lastProject = p;
@@ -149,6 +174,8 @@ class _TaskTree extends StatelessWidget {
                       context,
                       p.name,
                       Theme.of(context).textTheme.titleSmall,
+                      _expandedProjects.contains(p.id),
+                      () => _toggle(_expandedProjects, p.id),
                       () => editProject(context, p),
                       () => confirmDelete(context, p.name, () => db.projects.deleteOne(p)),
                     ),
@@ -156,7 +183,7 @@ class _TaskTree extends StatelessWidget {
                 );
               }
               final t = r.task;
-              if (t != null) {
+              if (t != null && _expandedProjects.contains(p?.id)) {
                 final recording = t.id == runningTask;
                 children.add(
                   ListTile(
@@ -183,12 +210,25 @@ class _TaskTree extends StatelessWidget {
     },
   );
 
-  Widget _header(BuildContext context, String name, TextStyle? style, VoidCallback edit, VoidCallback delete) => Row(
-    children: [
-      const SizedBox(width: 16),
-      Expanded(child: Text(name, style: style)),
-      _menu(edit, delete),
-    ],
+  Widget _header(
+    BuildContext context,
+    String name,
+    TextStyle? style,
+    bool expanded,
+    VoidCallback toggle,
+    VoidCallback edit,
+    VoidCallback delete,
+  ) => InkWell(
+    onTap: toggle,
+    child: Row(
+      children: [
+        const SizedBox(width: 8),
+        Icon(expanded ? Icons.expand_more : Icons.chevron_right),
+        const SizedBox(width: 8),
+        Expanded(child: Text(name, style: style)),
+        _menu(edit, delete),
+      ],
+    ),
   );
 
   Widget _menu(VoidCallback edit, VoidCallback delete) => PopupMenuButton<VoidCallback>(
